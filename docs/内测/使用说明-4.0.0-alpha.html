@@ -58,16 +58,17 @@
 <table>
   <tr><th>操作</th><th>发生什么</th></tr>
   <tr><td>单击</td><td>默认弹一句语录；可在设置里改成「启动主 Agent」</td></tr>
-  <tr><td>长按 0.6 秒</td><td>启动当前主 Agent（默认 OpenCode Desktop，可在「设置 → Agent 管理」换）</td></tr>
-  <tr><td>右键</td><td>环形菜单：Agent 列表、Skills、进度驾驶舱、设置、退出</td></tr>
+  <tr><td>按住不动 1 秒</td><td>启动当前主 Agent（默认 OpenCode Desktop，可在「设置 → Agent 管理」换）；蓄能时浮球脉冲聚能并轻微震动</td></tr>
+  <tr><td>右键</td><td>列表菜单：启动 Agent / 切换 Agent / 工具与面板 / 设置与帮助 / 退出</td></tr>
 </table>
-<div class="hint">长按提示「命令路径不存在」：去「设置 → Agent 管理」把路径改成真实 exe；4.0 起也会自动在 Programs 目录兜底查找。</div>
+<div class="hint">按住提示「命令路径不存在」：去「设置 → Agent 管理」把路径改成真实 exe；4.0 起也会自动在 Programs 目录兜底查找。</div>
 
-<h2>3. 环形菜单</h2>
+<h2>3. 环形菜单（轮盘）与右键菜单</h2>
 <div class="card">
   <ul>
-    <li>右键浮球 → 一圈图标，点哪个启动哪个。</li>
-    <li>「设置 → 环绕菜单」可增删、改顺序、换颜色和图标字符。</li>
+    <li><b>轮盘</b>：按住浮球向外滑 → 8 个扇区，松手落在哪个就执行哪个。</li>
+    <li><b>右键</b>：列表菜单，适合精确选择。</li>
+    <li>「设置 → 环绕菜单」可改扇区、顺序、颜色、触发方式（悬停 / 长按）。</li>
     <li>菜单项可以是终端 CLI（Claude Code / Codex / OpenCode CLI）、桌面应用、或网页模式。</li>
   </ul>
 </div>
@@ -116,7 +117,7 @@
 
 <h2>8. 常见问题</h2>
 <div class="card faq">
-  <p><b>Q：长按没反应 / 提示路径不存在？</b><br>设置 → Agent 管理，确认「OpenCode Desktop」指向 <code>…\Programs\ai.opencode.desktop\OpenCode.exe</code>。</p>
+  <p><b>Q：按住没反应 / 提示路径不存在？</b><br>按住约 1 秒即启动（紫色→青色脉冲环蓄满即触发）。仍无反应：设置 → Agent 管理，确认「OpenCode Desktop」指向 <code>…\Programs\ai.opencode.desktop\OpenCode.exe</code>；或在「设置 → 通用」确认长按蓄能音效 / 震动未被误关。</p>
   <p><b>Q：贴边条一直不出现？</b><br>① 任务运行不足 2 分钟；② 设置里关掉了进度贴边条；③ 之前按过 Esc 关闭，需要等任务内容变化或去设置重新打开。</p>
   <p><b>Q：新手引导每次都弹，烦？</b><br>内测版行为，正式版只播一次。现在按 Esc 即可跳过。</p>
   <p><b>Q：Key 会被上传吗？</b><br>不会。Key 只写本地 <code>%APPDATA%\AgentFloat\config.json</code>，请求直连你填的端点。</p>

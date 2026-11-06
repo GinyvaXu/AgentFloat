@@ -175,7 +175,7 @@ DEFAULT_RADIAL_MENU = {
     "hold_select": True,             # 按住选环（轮盘/长按弹出后滑到扇区松手即执行）
     "hover_delay_ms": 180,
     "long_press_delay_ms": 300,
-    "hold_launch_ms": 2000,          # PATCH 3.3.0：按住不动 2s → 默认启动（环形进度条）
+    "hold_launch_ms": 1000,          # 4.0.0：按住不动 1s → 默认启动（脉冲聚能）
     "move_delay_ms": 350,            # PATCH 3.3.0：超过该时长后再拖动 = 移动浮窗
     "wheel_enabled": True,           # PATCH 3.3.0：按住外滑唤出轮盘（游戏式）
     "radius": 120,

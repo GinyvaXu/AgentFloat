@@ -62,7 +62,7 @@ class BallInteraction(object):
         self._long_press_ms = 300.0
         self._trigger_mode = "both"
         self._hold_select = True
-        self._hold_launch_ms = 2000.0    # PATCH 3.3.0
+        self._hold_launch_ms = 1000.0    # 4.0.0：1s 蓄能
         self._move_delay_ms = 350.0      # PATCH 3.3.0
         self._wheel_enabled = True       # PATCH 3.3.0
         self._press_t = 0.0
@@ -76,7 +76,7 @@ class BallInteraction(object):
         mode = cfg.get("trigger_mode", "both")
         self._trigger_mode = mode if mode in ("hover", "long_press", "both", "wheel") else "both"
         self._hold_select = bool(cfg.get("hold_select", True))
-        self._hold_launch_ms = max(500.0, float(cfg.get("hold_launch_ms", 2000)))
+        self._hold_launch_ms = max(500.0, float(cfg.get("hold_launch_ms", 1000)))
         self._move_delay_ms = max(120.0, float(cfg.get("move_delay_ms", 350)))
         self._wheel_enabled = bool(cfg.get("wheel_enabled", True))
         return self

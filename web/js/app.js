@@ -1475,6 +1475,8 @@ import { renderLlmPage } from "./llm.js";
         row("退出时清理 Agent 进程", "退出 AgentFloat 时结束主 Agent 进程", switchCtl("cleanup_on_quit", cfg.cleanup_on_quit)) +
         row("开机自启", "登录 Windows 后自动运行", switchCtl("auto_start", cfg.auto_start)) +
         row("启动时检查更新", "", switchCtl("check_updates", cfg.check_updates)) +
+        row("长按蓄能音效", "按住浮球蓄能时的渐强音、取消音与启动音", switchCtl("hold_effects.sound", (cfg.hold_effects || {}).sound !== false)) +
+        row("长按蓄能震动", "按住蓄能时浮窗轻微抖动；系统开启「减少动态效果」时自动关闭", switchCtl("hold_effects.shake", (cfg.hold_effects || {}).shake !== false)) +
         row("进度贴边条", "关闭后不显示任何进度浮窗（保存并重启浮窗生效）",
           switchCtl("progress.enabled", (cfg.progress || {}).enabled !== false)) +
         row("Agent 进程面板", "悬停浮球显示在线 Agent 进程与操作（中断 / 继续任务）",
@@ -1602,7 +1604,7 @@ import { renderLlmPage } from "./llm.js";
         row("唤出方式", "悬停唤出已取消；按住立即外滑 = 轮盘（松手执行）；按住不动 = 启动进度", '<span class="hint">按住外滑 · 按住启动</span>') +
         row("按住选环", "轮盘弹出后滑到目标扇区松开即执行（PATCH 3.2.0）", switchCtl("radial_menu.hold_select", rm.hold_select !== false)) +
         row("按住外滑唤出轮盘", "按住后立即向外滑 = 游戏式轮盘；轮盘里可选「移动浮窗」（PATCH 3.3.0/3.3.1）", switchCtl("radial_menu.wheel_enabled", rm.wheel_enabled !== false)) +
-        row("按住启动 (ms)", "按住不动完成该时长 → 启动主 Agent（环形进度条，PATCH 3.3.0）", numCtl("radial_menu.hold_launch_ms", rm.hold_launch_ms || 2000, { min: 500, max: 5000 })) +
+        row("按住启动 (ms)", "按住不动完成该时长 → 启动主 Agent（4.0 起默认 1000ms，脉冲蓄能）", numCtl("radial_menu.hold_launch_ms", rm.hold_launch_ms || 1000, { min: 500, max: 5000 })) +
         row("半径 (px)", "", numCtl("radial_menu.radius", rm.radius || 120, { min: 80, max: 260 })) +
         row("扇区数量", "", selectCtl("__slot_count", rm.slot_count || 6, [[4, "4 扇区"], [6, "6 扇区"], [8, "8 扇区"]], true))) +
       card("扇区功能映射", "每个扇区可映射为启动某 Agent 或打开某面板；「自动」表示按默认布局（所有 Agent + 固定 4 项）自动填充。", slotRows);
@@ -2700,7 +2702,7 @@ import { renderLlmPage } from "./llm.js";
       guideSection("orb", "② 浮球怎么用",
         "所有交互都围绕这颗小球：",
         steps([["单击", "弹出一张半透明**语录卡片**：名人名言 / 影视台词 / Agent 使用建议（设置 → 语录 可关）"],
-               ["长按不动 2 秒", "环形进度条走满即**启动默认 Agent**（可在设置里调整时长）"],
+               ["长按不动 1 秒", "脉冲蓄能环走满即**启动默认 Agent**（可在设置里调整时长）"],
                ["按住向外滑", "唤出环绕菜单，滑到哪个扇区松手就执行哪个动作"],
                ["右键", "启动具体 Agent / 设置 / 使用教程 / 复制控制台令牌 / 开机自启 / 退出"],
                ["拖拽", "自由移动；拖到屏幕边缘会吸附，开启「贴边隐藏」后鼠标靠近边缘自动滑出"]]) +
@@ -2778,7 +2780,7 @@ import { renderLlmPage } from "./llm.js";
         "<h4 style=\"margin:14px 0 6px;font-size:13px\">快捷操作</h4>" +
         keys([["Ctrl + Alt + C", "呼出 / 聚焦浮球"],
               ["单击", "弹出语录（空格/回车换一条，Esc 关闭）"],
-              ["长按 2 秒", "启动默认 Agent"],
+              ["长按 1 秒", "启动默认 Agent"],
               ["按住外滑", "环绕菜单"],
               ["快报页 j / k", "上下选择条目"],
               ["快报页 Enter", "打开原文"],

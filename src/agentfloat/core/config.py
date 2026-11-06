@@ -74,6 +74,8 @@ def load_config():
         "theme": "light",
         "agents": default_agents(),
         "radial_menu": copy.deepcopy(DEFAULT_RADIAL_MENU),
+        # 4.0.0：长按蓄能音效 / 浮窗震动开关
+        "hold_effects": {"sound": True, "shake": True},
         "skills": copy.deepcopy(DEFAULT_SKILLS),
         "api_monitor": _default_api_monitor(),
         # v3.28：统一 AI 模型接入（供应商 / 当前供应商 / 余额与 Token 统计）
@@ -169,9 +171,24 @@ def load_config():
             _rm["hold_select"] = True
             _migrated = True
         # PATCH 3.3.0：按住启动 / 轮盘 / 移动延迟（缺省补齐，不覆盖用户自定义）
-        for _k, _v in (("hold_launch_ms", 2000), ("move_delay_ms", 350), ("wheel_enabled", True)):
+        for _k, _v in (("hold_launch_ms", 1000), ("move_delay_ms", 350), ("wheel_enabled", True)):
             if _k not in _rm:
                 _rm[_k] = _v
+                _migrated = True
+        # 4.0.0：旧默认 2s → 1s（只迁移旧默认值，用户改过的其它值不动）
+        if _rm.get("hold_launch_ms") == 2000:
+            _rm["hold_launch_ms"] = 1000
+            _migrated = True
+
+    # 4.0.0：长按蓄能音效 / 震动开关（旧配置补齐）
+    _he = defaults.get("hold_effects")
+    if not isinstance(_he, dict):
+        defaults["hold_effects"] = {"sound": True, "shake": True}
+        _migrated = True
+    else:
+        for _k in ("sound", "shake"):
+            if _k not in _he:
+                _he[_k] = True
                 _migrated = True
 
     # PATCH 3.5.1：进程面板配置补齐；PATCH 3.5.4/3.6.1：不透明度与大小

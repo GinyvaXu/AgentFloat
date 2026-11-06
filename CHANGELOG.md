@@ -14,8 +14,9 @@
 - AI 接入深链 `#/llm` 同文档跳转无效（补 hashchange 监听）
 - `/api/llm/test` 失败返回 400 导致控制台报红（改 200 + ok:false）
 - 设置「有未保存的修改」对读屏常驻（补 aria-hidden 切换）
+- 长按启动由 2 秒改为 1 秒，并接入「脉冲聚能」视觉、蓄能音效与浮窗震动（可在设置 → 通用分别关闭）
 ### Tests
-- 全量 pytest 600 收集 / 598 通过 / 2 个既有 floatball 失败；pyflakes 0；node --check 0
+- 全量 pytest 606 收集 / 604 通过 / 2 个既有 floatball 失败（真实 config.json 触发，基线同）；pyflakes 0；node --check 0
 
 ## [3.24.0] - 2026-10-29（测试版 · 细节优化）
 ### Added

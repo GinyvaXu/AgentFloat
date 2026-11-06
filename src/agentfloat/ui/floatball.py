@@ -8,6 +8,8 @@ import copy
 import ctypes
 import math
 import os
+import random
+import threading
 import time
 from ctypes import wintypes
 
@@ -16,7 +18,7 @@ from PyQt5.QtCore import (
     pyqtSignal, pyqtProperty, QRect, QRectF,
 )
 from PyQt5.QtGui import (
-    QPainter, QBrush, QColor, QRadialGradient, QLinearGradient, QPen,
+    QPainter, QBrush, QColor, QRadialGradient, QPen,
     QPixmap, QRegion, QCursor, QPainterPath,
 )
 from PyQt5.QtWidgets import QApplication, QMenu, QMessageBox, QWidget
@@ -40,6 +42,7 @@ from agentfloat.services.skills.ai_service import (
 )
 from agentfloat.services.skills.scanner import default_skill_roots
 from agentfloat.services import webagent
+from agentfloat.services import sound as hold_sound
 from agentfloat.services.water.reminder import (
     DEFAULT_WATER, WaterTimerManager, is_exempt_process,
 )
@@ -120,6 +123,11 @@ class FloatingWidget(QWidget):
         self._ripple_timer = QTimer(self)
         self._ripple_timer.setInterval(16)
         self._ripple_timer.timeout.connect(self._tick_ripple)
+        # 4.0.0：满格白光冲击波（430ms）
+        self._shock_start = 0.0
+        self._shock_timer = QTimer(self)
+        self._shock_timer.setInterval(16)
+        self._shock_timer.timeout.connect(self._tick_shock)
 
         # 吸附状态
         self._snapped = False
@@ -195,6 +203,14 @@ class FloatingWidget(QWidget):
         self._apply_opacity()
         self._restore_position()
         self._render_pixmaps()
+
+        # 4.0.0：后台预热蓄能音效（首次合成约 130ms，避免第一次长按卡顿）
+        if self._hold_sound_enabled():
+            try:
+                threading.Thread(target=hold_sound.ensure_assets, daemon=True,
+                                 name="hold-sound-warmup").start()
+            except Exception:  # noqa: BLE001
+                _log().debug("音效预热启动失败", exc_info=True)
 
     # ── 窗口几何（P2：固定窗口 + 位图缩放，动画不再重建掩码/缓存）──
     def _window_side(self):
@@ -525,6 +541,15 @@ class FloatingWidget(QWidget):
         self._hold_timer.timeout.connect(self._on_hold_tick)
         self._hold_progress = 0.0
 
+        # 4.0.0：蓄能震动（独立定时器；松手/异常都能复位到原始坐标）
+        self._hold_shake_timer = QTimer(self)
+        self._hold_shake_timer.setInterval(16)
+        self._hold_shake_timer.timeout.connect(self._on_hold_shake_tick)
+        self._hold_shake_base = None
+        self._hold_shake_burst_until = 0.0
+        self._hold_shake_phase = 0.0
+        self._hold_shake_last = 0.0
+
         # PATCH 3.3.1：移动浮窗模式（由轮盘「移动浮窗」扇区进入）
         self._move_mode = False
         self._move_origin = QPoint()
@@ -638,6 +663,10 @@ class FloatingWidget(QWidget):
         self._hover_timer.stop()
         self._hold_timer.stop()
         self._hold_progress = 0.0
+        self._hold_sound_stop()
+        self._hold_shake_stop()
+        self._shock_start = 0.0
+        self._shock_timer.stop()
         if self._move_mode:
             self._exit_move_mode(place=False)             # PATCH 3.3.1：隐藏即退出移动模式（回原位）
         self._close_radial_menu()
@@ -661,6 +690,34 @@ class FloatingWidget(QWidget):
         if self._ripple_progress >= 1.0:
             self._ripple_progress = 0.0
             self._ripple_timer.stop()
+        self.update()
+
+    # ── 满格爆发：球体放大 6% + 白光冲击波（4.0.0）─────
+    def _play_launch_burst(self):
+        """蓄满触发：球体弹一下（1.06）+ 白光冲击波 430ms"""
+        try:
+            self._animate_scale(1.06, MotionTokens.PRESS)
+            QTimer.singleShot(190, self._settle_after_burst)
+            if not legacy_motion():
+                self._shock_start = time.monotonic()
+                self._shock_timer.start()
+        except Exception:  # noqa: BLE001
+            _log().debug("满格爆发动画失败", exc_info=True)
+
+    def _settle_after_burst(self):
+        """爆发后回到常态缩放（悬停时回到 HOVER_SCALE）"""
+        try:
+            self._animate_scale(HOVER_SCALE if self.is_hovered else 1.0, MotionTokens.PRESS)
+        except Exception:  # noqa: BLE001
+            _log().debug("满格回落失败", exc_info=True)
+
+    def _tick_shock(self):
+        if not self._shock_start:
+            self._shock_timer.stop()
+            return
+        if time.monotonic() - self._shock_start >= 0.43:
+            self._shock_start = 0.0
+            self._shock_timer.stop()
         self.update()
 
 
@@ -1308,6 +1365,132 @@ class FloatingWidget(QWidget):
                 self._close_radial_menu()
 
     # ── 环绕菜单（按住外滑 / 长按确认，状态机裁决）────────
+    def _hold_effects_cfg(self):
+        cfg = self.config.get("hold_effects")
+        return cfg if isinstance(cfg, dict) else {}
+
+    def _hold_sound_enabled(self):
+        return bool(self._hold_effects_cfg().get("sound", True))
+
+    def _hold_shake_enabled(self):
+        return bool(self._hold_effects_cfg().get("shake", True))
+
+    def _hold_sound_start(self):
+        """按下先等 120ms 再出声：单击弹语录不该有蓄能音 + 取消音。"""
+        if not self._hold_sound_enabled():
+            return
+        self._hold_sound_active = False
+        self._hold_sound_pending = True
+        QTimer.singleShot(120, self._hold_sound_begin)
+
+    def _hold_sound_begin(self):
+        if not getattr(self, "_hold_sound_pending", False):
+            return
+        self._hold_sound_pending = False
+        if getattr(self._interaction, "state", "") != "pressed":
+            return
+        self._hold_sound_active = True
+        try:
+            hold_sound.play_charge()
+        except Exception:  # noqa: BLE001
+            _log().debug("蓄能音效启动失败", exc_info=True)
+
+    def _hold_sound_stop(self):
+        self._hold_sound_pending = False
+        self._hold_sound_active = False
+        try:
+            hold_sound.stop_charge()
+        except Exception:  # noqa: BLE001
+            _log().debug("蓄能音效停止失败", exc_info=True)
+
+    def _hold_sound_cancel(self):
+        self._hold_sound_pending = False
+        active = bool(getattr(self, "_hold_sound_active", False))
+        self._hold_sound_active = False
+        try:
+            hold_sound.stop_charge()
+            if active and self._hold_sound_enabled():
+                hold_sound.play_cancel()
+        except Exception:  # noqa: BLE001
+            _log().debug("取消音效失败", exc_info=True)
+
+    def _hold_sound_launch(self):
+        self._hold_sound_pending = False
+        self._hold_sound_active = False
+        try:
+            hold_sound.stop_charge()
+            if self._hold_sound_enabled():
+                hold_sound.play_launch()
+        except Exception:  # noqa: BLE001
+            _log().debug("启动音效失败", exc_info=True)
+
+    # ── 蓄能震动（4.0.0）────────────────────────────
+    def _hold_shake_start(self):
+        """按住蓄能开始：记录原始坐标并启动抖动"""
+        if legacy_motion() or not self._hold_shake_enabled():
+            return
+        try:
+            self._hold_shake_stop()               # 先清理上一次（保证基准坐标正确）
+            self._hold_shake_base = QPoint(self.pos())
+            self._hold_shake_burst_until = 0.0
+            self._hold_shake_phase = 0.0
+            self._hold_shake_last = time.monotonic()
+            self._hold_shake_timer.start()
+        except Exception:  # noqa: BLE001
+            _log().debug("蓄能震动启动失败", exc_info=True)
+
+    def _hold_shake_burst(self):
+        """满格：追加 8px 抖动，400ms 内衰减"""
+        if legacy_motion() or not self._hold_shake_enabled():
+            return
+        try:
+            if self._hold_shake_base is None:
+                return
+            self._hold_shake_burst_until = time.monotonic() + 0.4
+            if not self._hold_shake_timer.isActive():
+                self._hold_shake_last = time.monotonic()
+                self._hold_shake_timer.start()
+        except Exception:  # noqa: BLE001
+            _log().debug("满格震动失败", exc_info=True)
+
+    def _on_hold_shake_tick(self):
+        base = self._hold_shake_base
+        if base is None:
+            self._hold_shake_timer.stop()
+            return
+        now = time.monotonic()
+        dt = max(0.0, min(now - self._hold_shake_last, 0.1))
+        self._hold_shake_last = now
+        p = max(0.0, min(1.0, self._hold_progress))
+        # 振幅按规格 ±(1+3.2p)：蓄能一启动就有 1px，不因进度平滑初期偏小而误判停止
+        amp = 1.0 + 3.2 * p
+        remain = self._hold_shake_burst_until - now
+        if remain > 0:
+            amp = max(amp, 8.0 * (remain / 0.4))
+        elif p <= 0.001 and not self._hold_timer.isActive():
+            # 蓄能已结束（进度归零）且爆发衰减完毕 → 收尾复位
+            self._hold_shake_stop()
+            return
+        self._hold_shake_phase += dt * 2.0 * math.pi * 9.0
+        dx = (math.sin(self._hold_shake_phase) * 0.7 + random.uniform(-0.3, 0.3)) * amp
+        dy = (math.cos(self._hold_shake_phase * 1.13) * 0.7 + random.uniform(-0.3, 0.3)) * amp
+        self.move(base + QPoint(int(round(dx)), int(round(dy))))
+
+    def _hold_shake_stop(self):
+        """停止抖动并立即复位到原始坐标（幂等）"""
+        try:
+            self._hold_shake_timer.stop()
+        except Exception:  # noqa: BLE001
+            pass
+        base = getattr(self, "_hold_shake_base", None)
+        self._hold_shake_base = None
+        self._hold_shake_burst_until = 0.0
+        if base is not None:
+            try:
+                self.move(base)
+            except Exception:  # noqa: BLE001
+                _log().debug("震动复位失败", exc_info=True)
+
     def _on_hold_tick(self):
         """按住启动进度（PATCH 3.3.0）：环形进度实时更新，满 → 默认启动
 
@@ -1330,6 +1513,9 @@ class FloatingWidget(QWidget):
             self._hold_timer.stop()
             self._hold_progress = 0.0
             self.update()
+            self._hold_sound_launch()
+            self._hold_shake_burst()
+            self._play_launch_burst()
             _log().info("按住启动完成 → 启动主 Agent")
             self.launch_requested.emit()
 
@@ -1401,6 +1587,8 @@ class FloatingWidget(QWidget):
     def _open_radial_menu_now(self, source):
         self._hide_proc_panel()                           # 开环前收起进程面板
         self._hold_timer.stop()
+        self._hold_sound_stop()
+        self._hold_shake_stop()
         if not self._radial_cfg.get("enabled", True):
             return
         # 防御：拖拽中绝不弹菜单（冷却窗口由状态机裁决）
@@ -2113,26 +2301,62 @@ class FloatingWidget(QWidget):
             painter.setPen(Qt.NoPen)
             painter.drawPath(ball_path)
 
-        # PATCH 3.3.0：按住启动环形进度（品牌渐变 + 微光，实时提醒）
+        # 4.0.0：按住启动 · 脉冲聚能（3 层内缩冲击环 + 中心能量核）
         if self._hold_progress > 0.01:
-            rp = max(0.0, min(1.0, self._hold_progress))
-            radius = s / 2.0 + 5.5
+            p = max(0.0, min(1.0, self._hold_progress))
+            now = time.monotonic()
             cx = off + s / 2.0
             cy = off + s / 2.0
-            rect = QRectF(cx - radius, cy - radius, radius * 2, radius * 2)
+            # 预览画布：球直径 88px（半径 44）→ 实际浮球按比例缩放
+            unit = s / 88.0
+            purple = QColor(0xA8, 0x55, 0xF7)
+            cyan = QColor(0x32, 0xD6, 0xFF)
+            ring_col = QColor(
+                int(purple.red() + (cyan.red() - purple.red()) * p),
+                int(purple.green() + (cyan.green() - purple.green()) * p),
+                int(purple.blue() + (cyan.blue() - purple.blue()) * p))
+            speed = 1.1 + 2.4 * p
             painter.setBrush(Qt.NoBrush)
-            painter.setPen(QPen(QColor(accent.red(), accent.green(), accent.blue(), 55), 3.6,
-                                Qt.SolidLine, Qt.RoundCap))
-            painter.drawArc(rect, 90 * 16, -360 * 16)
-            grad2 = QLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius)
-            grad2.setColorAt(0.0, accent)
-            grad2.setColorAt(1.0, QColor(0xAF, 0x52, 0xDE))
-            glow = QColor(accent)
-            glow.setAlpha(70)
-            painter.setPen(QPen(glow, 6.5, Qt.SolidLine, Qt.RoundCap))
-            painter.drawArc(rect, 90 * 16, int(-360 * 16 * rp))
-            painter.setPen(QPen(QBrush(grad2), 3.2, Qt.SolidLine, Qt.RoundCap))
-            painter.drawArc(rect, 90 * 16, int(-360 * 16 * rp))
+            for i in range(3):
+                ph = (now * speed + i / 3.0) % 1.0
+                # 半径 52 → 28（相位错开 1/3，向内收缩）
+                r = max(1.0, (52.0 - 24.0 * ph) * unit)
+                alpha = int(255 * (0.10 + 0.55 * p) * (1.0 - ph))
+                if alpha <= 0:
+                    continue
+                col = QColor(ring_col)
+                col.setAlpha(min(255, alpha))
+                painter.setPen(QPen(col, 1.5 + 2.5 * (1.0 - ph)))
+                painter.drawEllipse(QPointF(cx, cy), r, r)
+            # 中心能量核：径向渐变，半径 10+10p，随 p 变亮
+            if p > 0.35:
+                rr = max(1.0, (10.0 + 10.0 * p) * unit + math.sin(now * 20.0) * 1.5)
+                grad = QRadialGradient(QPointF(cx, cy), rr)
+                grad.setColorAt(0.0, QColor(255, 255, 255, int(90 * p)))
+                grad.setColorAt(0.45, QColor(ring_col.red(), ring_col.green(), ring_col.blue(),
+                                             int(70 * p)))
+                grad.setColorAt(1.0, QColor(ring_col.red(), ring_col.green(), ring_col.blue(), 0))
+                painter.setBrush(QBrush(grad))
+                painter.setPen(Qt.NoPen)
+                painter.drawEllipse(QPointF(cx, cy), rr, rr)
+
+        # 4.0.0：满格白光冲击波（430ms 向外扩散，留白内收束不裁切）
+        if self._shock_start:
+            el = time.monotonic() - self._shock_start
+            if 0.0 <= el < 0.43:
+                e = el / 0.43
+                cx = off + s / 2.0
+                cy = off + s / 2.0
+                radius = (s / 2.0) * (0.30 + 0.95 * e)
+                a = int(210 * (1.0 - e) ** 1.4)
+                painter.setBrush(Qt.NoBrush)
+                # 双层：外圈柔光 + 内圈亮线（小尺寸球上也读得出「冲击波」）
+                painter.setPen(QPen(QColor(255, 255, 255, max(0, a // 3)),
+                                    4.5 * (1.0 - e) + 2.0))
+                painter.drawEllipse(QPointF(cx, cy), radius, radius)
+                painter.setPen(QPen(QColor(255, 255, 255, max(0, a)),
+                                    2.0 * (1.0 - e) + 0.8))
+                painter.drawEllipse(QPointF(cx, cy), radius, radius)
 
         # PATCH 3.3.1：移动浮窗模式视觉（虚线环 + 品牌光晕）
         if self._move_mode:
@@ -2200,9 +2424,12 @@ class FloatingWidget(QWidget):
             self._context_menu()
             return
 
-        # PATCH 3.3.0：按住启动进度（中心区不动 → 2s 默认启动；立即外滑 → 轮盘）
+        # PATCH 3.3.0 / 4.0.0：按住启动进度（中心区不动 → 1s 默认启动；立即外滑 → 轮盘）
         self._hold_progress = 0.0
         self._hold_timer.start()
+        if self._radial_menu is None or not self._radial_menu.isVisible():
+            self._hold_sound_start()
+            self._hold_shake_start()
 
     # ── 移动浮窗模式（PATCH 3.3.1：由轮盘「移动浮窗」扇区进入）──
     def _enter_move_mode(self):
@@ -2214,6 +2441,8 @@ class FloatingWidget(QWidget):
         self._move_smooth = None                 # v3.13.0：进入时从当前位置起步做平滑跟随
         self._hold_timer.stop()
         self._hold_progress = 0.0
+        self._hold_sound_stop()
+        self._hold_shake_stop()
         self._hide_proc_panel()                           # PATCH 3.5.0：移动模式只可移动
         self._interaction.cancel()
         self._close_radial_menu()
@@ -2301,12 +2530,16 @@ class FloatingWidget(QWidget):
             # PATCH 3.3.0：按住外滑 → 打开轮盘菜单（游戏式，松手执行）
             self._hold_timer.stop()
             self._hold_progress = 0.0
+            self._hold_sound_stop()
+            self._hold_shake_stop()
             self.update()
             self._open_radial_menu("wheel")
         if InteractionActions.BEGIN_DRAG in acts:
             self._drag_active = True
             self._hold_timer.stop()
             self._hold_progress = 0.0
+            self._hold_sound_stop()
+            self._hold_shake_stop()
             self.update()
             # 拖拽开始：取消悬停展开，并关闭已打开的环绕菜单
             if self._slide_anim is not None:
@@ -2324,6 +2557,15 @@ class FloatingWidget(QWidget):
             # PATCH 3.3.0/3.4.0：松手即取消「按住启动」进度与待打开的轮盘
             self._hold_timer.stop()
             self._wheel_open_pending = False
+            launched = self._interaction.state == "launched"
+            charging = self._hold_progress > 0.01
+            if not launched:
+                # 未满格：停止蓄能音 + 复位震动；已蓄能则补一声取消音
+                if charging:
+                    self._hold_sound_cancel()
+                else:
+                    self._hold_sound_stop()
+                self._hold_shake_stop()
             if self._hold_progress > 0.01:
                 self._hold_progress = 0.0
                 self.update()
@@ -2359,8 +2601,9 @@ class FloatingWidget(QWidget):
             self._drag_active = False
             # 同步 API 面板位置
             self._sync_api_panel_position()
-            # 松手回弹（弹簧）
-            self._animate_scale(HOVER_SCALE if self.is_hovered else 1.0, MotionTokens.PRESS)
+            # 松手回弹（弹簧）；满格爆发由 _play_launch_burst 接管，避免把 6% 弹跳掐掉
+            if not launched:
+                self._animate_scale(HOVER_SCALE if self.is_hovered else 1.0, MotionTokens.PRESS)
         self.is_pressed = False
 
     def _show_launch_feedback(self):
@@ -2599,6 +2842,8 @@ class FloatingWidget(QWidget):
         try:
             self.is_hovered = False
             self._hold_progress = 0.0
+            self._hold_shake_stop()
+            self._hold_sound_stop()
         except Exception:  # noqa: BLE001
             pass
         try:
@@ -2793,6 +3038,10 @@ class FloatingWidget(QWidget):
             _log().info("Web Agent 启动请求: %s -> %s", name, ok)
 
     def closeEvent(self, event):
+        self._hold_shake_stop()          # 先复位抖动，避免把偏移坐标写进配置
+        self._hold_sound_stop()
+        self._shock_start = 0.0
+        self._shock_timer.stop()
         self._unregister_hotkey()
         self._close_radial_menu()
         if self._news_worker is not None and self._news_worker.isRunning():
@@ -2938,6 +3187,21 @@ class FloatingWidget(QWidget):
                             radar.pause()
                     except Exception:  # noqa: BLE001
                         _log().debug("同步进度贴边条开关失败", exc_info=True)
+
+            # 4.0.0：长按蓄能音效 / 震动开关（不合并会被收尾 save_config 写回旧值）
+            new_hold_effects = new_cfg.get("hold_effects")
+            if new_hold_effects is not None:
+                old_hold_effects = self.config.get("hold_effects") or {}
+                merged_effects = {"sound": True, "shake": True}
+                if isinstance(old_hold_effects, dict):
+                    merged_effects.update(old_hold_effects)
+                if isinstance(new_hold_effects, dict):
+                    merged_effects.update(new_hold_effects)
+                self.config["hold_effects"] = merged_effects
+                if not merged_effects.get("sound", True):
+                    self._hold_sound_stop()
+                if not merged_effects.get("shake", True):
+                    self._hold_shake_stop()
 
             # PATCH 3.1.1：补齐此前被忽略的顶层键——它们不在上面任何分支里，
             # 收尾 save_config(self.config) 会把它们写回旧值（表现为「改了存不住」）

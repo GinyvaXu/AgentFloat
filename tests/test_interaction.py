@@ -102,9 +102,9 @@ def test_disabled_menu_keeps_click():
 
 
 def test_v330_defaults():
-    """PATCH 3.3.0：按住启动 2000ms / 移动延迟 350ms / 轮盘开启 / 按住选环开启"""
+    """4.0.0：按住启动 1000ms / 移动延迟 350ms / 轮盘开启 / 按住选环开启"""
     m = BallInteraction({})
-    assert m.hold_launch_ms == 2000
+    assert m.hold_launch_ms == 1000
     assert m.move_delay_ms == 350
     assert m.wheel_enabled is True
     assert m.hold_select is True

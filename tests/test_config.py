@@ -23,7 +23,20 @@ def test_first_run_creates_default_config(isolated_config):
     assert cfg["theme"] in ("light", "dark")
     assert cfg["agents"] and any(a.get("primary") for a in cfg["agents"])
     assert cfg["radial_menu"]["enabled"] in (True, False)
+    assert cfg["radial_menu"]["hold_launch_ms"] == 1000, "4.0.0：默认长按 1s 启动"
+    assert cfg["hold_effects"] == {"sound": True, "shake": True}
     assert "api_monitor" in cfg and "news" in cfg and "water" in cfg
+
+
+def test_hold_launch_migrates_2000_to_1000(isolated_config):
+    """4.0.0：旧默认 2s 只迁移一次并写回；hold_effects 缺省补齐"""
+    p, _ = isolated_config
+    p.write_text(json.dumps({"radial_menu": {"hold_launch_ms": 2000}}), encoding="utf-8")
+    cfg = cfgmod.load_config()
+    assert cfg["radial_menu"]["hold_launch_ms"] == 1000
+    assert cfg["hold_effects"] == {"sound": True, "shake": True}
+    written = json.loads(p.read_text(encoding="utf-8"))
+    assert written["radial_menu"]["hold_launch_ms"] == 1000, "迁移应写回磁盘"
 
 
 def test_save_load_roundtrip(isolated_config):

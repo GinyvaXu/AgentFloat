@@ -199,6 +199,78 @@ def test_hold_ring_renders(ball, qapp):
     w._hold_progress = 0.0
 
 
+def test_apply_settings_merges_hold_effects(ball, qapp):
+    """4.0.0：hold_effects 子树必须合并（只改 sound 时 shake 保持原值）"""
+    import copy
+    w = ball
+    cfg = copy.deepcopy(w.config)
+    cfg["hold_effects"] = {"sound": False}
+    w.apply_settings(cfg, preview_only=False)
+    assert w.config["hold_effects"]["sound"] is False
+    assert w.config["hold_effects"]["shake"] is True
+
+
+def test_hold_shake_resets_position(ball, qapp, monkeypatch):
+    """4.0.0：蓄能震动后松手/停止必须回到原始坐标，不能永久偏移"""
+    import agentfloat.ui.floatball as fb
+    monkeypatch.setattr(fb, "legacy_motion", lambda: False)
+    w = ball
+    w.config["hold_effects"] = {"sound": False, "shake": True}
+    origin = w.pos()
+    w._hold_progress = 0.8
+    w._hold_shake_start()
+    moved = False
+    for _ in range(10):
+        w._hold_shake_last = time.monotonic() - 0.016
+        w._on_hold_shake_tick()
+        if w.pos() != origin:
+            moved = True
+    assert moved, "蓄能期间窗口应产生抖动"
+    w._hold_shake_stop()
+    assert w.pos() == origin, "停止后应复位到原始坐标"
+    assert w._hold_shake_base is None
+    w._hold_progress = 0.0
+
+
+def test_hold_shake_disabled_by_config(ball, qapp, monkeypatch):
+    import agentfloat.ui.floatball as fb
+    monkeypatch.setattr(fb, "legacy_motion", lambda: False)
+    w = ball
+    w.config["hold_effects"] = {"sound": True, "shake": False}
+    origin = w.pos()
+    w._hold_shake_start()
+    assert w._hold_shake_base is None, "关闭震动后不应记录基准坐标"
+    assert w.pos() == origin
+
+
+def test_hold_shake_survives_first_frame(ball, qapp, monkeypatch):
+    """4.0.0：进度平滑后的第一帧（p≈0.004）不得被误判为「已结束」而停掉震动"""
+    import agentfloat.ui.floatball as fb
+    monkeypatch.setattr(fb, "legacy_motion", lambda: False)
+    w = ball
+    w.config["hold_effects"] = {"sound": False, "shake": True}
+    origin = w.pos()
+    w._hold_progress = 0.004                # 蓄能刚开始时的真实平滑值
+    w._hold_shake_start()
+    w._on_hold_shake_tick()
+    assert w._hold_shake_base is not None, "蓄能第一帧不得停止震动"
+    w._hold_shake_stop()
+    assert w.pos() == origin, "停止后必须复位"
+    w._hold_progress = 0.0
+
+
+def test_launch_burst_starts_shock(ball, qapp, monkeypatch):
+    """4.0.0：满格爆发要启动白光冲击波（430ms）并弹一下 6%"""
+    import agentfloat.ui.floatball as fb
+    monkeypatch.setattr(fb, "legacy_motion", lambda: False)
+    w = ball
+    w._play_launch_burst()
+    assert w._shock_start > 0, "满格应启动冲击波"
+    w.grab()                                   # 冲击波绘制不得抛异常
+    w._shock_start = 0.0
+    w._shock_timer.stop()
+
+
 def test_move_mode_enter_place_cancel(ball, qapp):
     """PATCH 3.3.1：轮盘「移动浮窗」→ 移动模式（放置/取消都应正确退出）"""
     w = ball
