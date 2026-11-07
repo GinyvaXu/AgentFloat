@@ -1,15 +1,14 @@
 # -*- coding: utf-8 -*-
 """长按蓄能音效（4.0.0）：代码合成 WAV，无需第三方库 / 外部素材
 
-- 首次使用时在 ``%APPDATA%/AgentFloat/sounds/`` 生成 3 个 WAV：
-  charge（1s 三角波 90→240Hz 渐强）、cancel（0.16s 420→180Hz）、
-  launch（0.35s 420→1400Hz + 噪声 whoosh）
+- 首次使用时在 ``%APPDATA%/AgentFloat/sounds/`` 生成 4 个 WAV（用户选定音色）：
+  charge（1s 三角波 90→240Hz 渐强）、cancel（0.40s 正弦 120→300Hz）、
+  launch（0.45s 523/659/784Hz 和弦）、quote（0.09s 600Hz pop）
 - Windows 用 ``winsound.PlaySound`` 异步播放；停止用 ``SND_PURGE``
 - 非 Windows 静默 no-op；所有异常只写 debug 日志，绝不影响启动
 """
 import math
 import os
-import random
 import struct
 import sys
 import threading
@@ -19,8 +18,8 @@ from agentfloat.core.logging_setup import _log
 
 SAMPLE_RATE = 44100
 CHARGE_SECONDS = 1.0
-CANCEL_SECONDS = 0.16
-LAUNCH_SECONDS = 0.35
+CANCEL_SECONDS = 0.40
+LAUNCH_SECONDS = 0.45
 
 CHARGE_FILE = "charge.wav"
 CANCEL_FILE = "cancel.wav"
@@ -28,6 +27,7 @@ LAUNCH_FILE = "launch.wav"
 QUOTE_FILE = "quote.wav"
 
 _MIN_BYTES = 1024
+_SOUND_VERSION = "2"  # 音色版本：变化时强制重建 WAV
 _LOCK = threading.Lock()
 
 
@@ -98,25 +98,38 @@ def _make_charge():
 
 
 def _make_cancel():
-    """0.16s 取消：420→180Hz 下滑"""
-    return _sweep(CANCEL_SECONDS, 420.0, 180.0, 0.38, decay=9.0)
+    """取消 = 液态：0.40s 正弦 120→300Hz，柔和上扬后收掉（用户选定）"""
+    total = max(1, int(SAMPLE_RATE * CANCEL_SECONDS))
+    out = []
+    phase = 0.0
+    for i in range(total):
+        t = i / SAMPLE_RATE
+        k = t / CANCEL_SECONDS
+        freq = 120.0 + (300.0 - 120.0) * k
+        phase += 2.0 * math.pi * freq / SAMPLE_RATE
+        env = math.exp(-5.0 * t) * (0.18 + 0.30 * k)
+        edge = min(1.0, t / 0.01, max(0.0, CANCEL_SECONDS - t) / 0.02)
+        out.append(math.sin(phase) * env * edge)
+    return out
 
 
 def _make_launch():
-    """0.35s 启动：420→1400Hz 上扬 + 噪声 whoosh"""
-    total = int(SAMPLE_RATE * LAUNCH_SECONDS)
-    tone = _sweep(LAUNCH_SECONDS, 420.0, 1400.0, 0.42, decay=2.0, harmonic=0.18)
-    rng = random.Random(42)
+    """启动 = OP-3 柔和和弦：523/659/784Hz 三个正弦错开 0/20/40ms，0.45s（用户选定）"""
+    total = max(1, int(SAMPLE_RATE * LAUNCH_SECONDS))
+    notes = ((523.26, 0.0, 0.34), (659.26, 0.02, 0.30), (783.99, 0.04, 0.26))
     out = []
     for i in range(total):
         t = i / SAMPLE_RATE
-        k = t / LAUNCH_SECONDS
-        # whoosh：噪声随进度先强后弱，做简易低通（相邻采样滑动平均）
-        noise = rng.uniform(-1.0, 1.0) * 0.30 * (1.0 - k) ** 2
-        if out:
-            noise = (noise + out[-1][1]) * 0.5
-        out.append((tone[i] + noise, noise))
-    return [v for v, _n in out]
+        v = 0.0
+        for freq, delay, gain in notes:
+            if t < delay:
+                continue
+            dt = t - delay
+            env = math.exp(-4.5 * dt) * min(1.0, dt / 0.012)
+            v += math.sin(2.0 * math.pi * freq * dt) * gain * env
+        fade = max(0.0, (LAUNCH_SECONDS - t)) / 0.03
+        out.append(v * min(1.0, fade))
+    return out
 
 
 def _make_quote():
@@ -152,6 +165,21 @@ def _ensure_assets_unlocked():
             (LAUNCH_FILE, _make_launch),
             (QUOTE_FILE, _make_quote),
         )
+        ver_path = os.path.join(d, "version.txt")
+        try:
+            cur_ver = open(ver_path, "r", encoding="utf-8").read().strip()
+        except OSError:
+            cur_ver = ""
+        if cur_ver != _SOUND_VERSION:
+            for name, _m in specs:
+                try:
+                    os.remove(os.path.join(d, name))
+                except OSError:
+                    pass
+            try:
+                open(ver_path, "w", encoding="utf-8").write(_SOUND_VERSION)
+            except OSError:
+                pass
         for name, maker in specs:
             path = os.path.join(d, name)
             try:
