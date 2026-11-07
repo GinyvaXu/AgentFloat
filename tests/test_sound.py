@@ -5,10 +5,10 @@ import os
 from agentfloat.services import sound
 
 
-def test_ensure_assets_generates_three_wavs(tmp_path, monkeypatch):
+def test_ensure_assets_generates_all_wavs(tmp_path, monkeypatch):
     monkeypatch.setenv("APPDATA", str(tmp_path))
     paths = sound.ensure_assets()
-    assert set(paths) == {sound.CHARGE_FILE, sound.CANCEL_FILE, sound.LAUNCH_FILE}
+    assert set(paths) == {sound.CHARGE_FILE, sound.CANCEL_FILE, sound.LAUNCH_FILE, sound.QUOTE_FILE}
     for name, path in paths.items():
         assert os.path.isfile(path), name
         assert os.path.getsize(path) > 1024, "%s 应大于 1KB" % name

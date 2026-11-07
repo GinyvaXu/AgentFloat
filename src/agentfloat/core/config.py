@@ -75,7 +75,7 @@ def load_config():
         "agents": default_agents(),
         "radial_menu": copy.deepcopy(DEFAULT_RADIAL_MENU),
         # 4.0.0：长按蓄能音效 / 浮窗震动开关
-        "hold_effects": {"sound": True, "shake": True},
+        "hold_effects": {"sound": True, "shake": True, "quote": True},
         "skills": copy.deepcopy(DEFAULT_SKILLS),
         "api_monitor": _default_api_monitor(),
         # v3.28：统一 AI 模型接入（供应商 / 当前供应商 / 余额与 Token 统计）
@@ -183,7 +183,7 @@ def load_config():
     # 4.0.0：长按蓄能音效 / 震动开关（旧配置补齐）
     _he = defaults.get("hold_effects")
     if not isinstance(_he, dict):
-        defaults["hold_effects"] = {"sound": True, "shake": True}
+        defaults["hold_effects"] = {"sound": True, "shake": True, "quote": True}
         _migrated = True
     else:
         for _k in ("sound", "shake"):

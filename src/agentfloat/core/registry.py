@@ -241,6 +241,11 @@ def normalize_agents(raw):
         web = a.get("web")
         if isinstance(web, dict) and web:
             item["web"] = copy.deepcopy(web)
+        elif item.get("builtin"):
+            # 老配置里内置 Agent 可能缺 web 块（dsh 的 launcher=web 但没 web 配置 → 启动直接报错）
+            preset = next((x for x in BUILTIN_PRESETS if x.get("id") == item["id"]), None)
+            if preset and isinstance(preset.get("web"), dict) and preset["web"]:
+                item["web"] = copy.deepcopy(preset["web"])
         # PATCH 3.5.0：进程匹配与「继续任务」注入文本
         for _k in ("proc_names", "cmd_tokens", "resume_args"):
             _v = a.get(_k)

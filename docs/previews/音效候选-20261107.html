@@ -1,0 +1,175 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>音效候选 · AgentFloat 4.0</title>
+<style>
+  :root{--bg:#0b0c10;--card:#14161c;--line:rgba(255,255,255,.09);--text:#e9ebf2;--muted:#9aa1ad;--hint:#6b7280;--a:#0a84ff;--ok:#30d158}
+  @media (prefers-color-scheme: light){:root{--bg:#f4f5f8;--card:#fff;--line:rgba(0,0,0,.08);--text:#15171c;--muted:#5b6270;--hint:#8a91a0}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;padding:32px 18px 90px}
+  .wrap{max-width:960px;margin:0 auto}
+  h1{font-size:21px;margin:0 0 6px}
+  .sub{color:var(--muted);font-size:13.5px;margin-bottom:18px}
+  .roles{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+  .role{border:1px solid var(--line);border-radius:999px;padding:7px 14px;font-size:13px;cursor:pointer;color:var(--muted);background:var(--card)}
+  .role.on{border-color:var(--a);color:var(--text);box-shadow:0 0 0 2px rgba(10,132,255,.18)}
+  .role b{color:var(--a)}
+  h2{font-size:15px;margin:22px 0 8px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+  .snd{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+  .snd .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .snd .nm{font-size:13.5px;font-weight:600}
+  .snd .tag{font-size:10.5px;color:var(--hint)}
+  .snd .meta{color:var(--hint);font-size:11.5px;margin:4px 0 8px}
+  .btns{display:flex;gap:6px}
+  button{border:1px solid var(--line);background:rgba(127,127,127,.10);color:var(--text);border-radius:8px;padding:6px 10px;font:12.5px inherit;cursor:pointer}
+  button.pick{background:var(--a);border-color:transparent;color:#fff}
+  button:hover{filter:brightness(1.08)}
+  .picked{outline:2px solid var(--ok);outline-offset:1px}
+  .summary{margin-top:24px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+  .summary pre{white-space:pre-wrap;font:12.5px/1.6 ui-monospace,Consolas,monospace;color:var(--muted);margin:8px 0 0}
+  .hint{color:var(--hint);font-size:12.5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>音效候选 · 长按蓄能 / 取消 / 启动 / 名言</h1>
+  <div class="sub">先选一个「角色」，再点候选卡片上的「选它」。每张卡都能试听。选完点底部「复制选择」发我。</div>
+
+  <div class="roles" id="roles">
+    <div class="role on" data-role="charge">蓄能 <b>1</b> 秒</div>
+    <div class="role" data-role="cancel">取消</div>
+    <div class="role" data-role="launch">启动</div>
+    <div class="role" data-role="quote">点击出名言</div>
+  </div>
+
+  <h2>系统音（Windows 自带）</h2>
+  <div class="grid" id="sysGrid"></div>
+
+  <h2>合成音（OpenCode 风格 / 自研）</h2>
+  <div class="grid" id="synGrid"></div>
+
+  <div class="summary">
+    <div style="font-weight:600;margin-bottom:6px">当前选择</div>
+    <pre id="summary">还没选</pre>
+    <div style="margin-top:10px"><button id="copy">复制选择</button></div>
+  </div>
+  <div class="hint" style="margin-top:10px">说明：系统音是现成 WAV；合成音是 WebAudio 实时生成，落地时会导出成 WAV 一起打包。</div>
+</div>
+
+<script>
+(function(){
+  const SYS = [
+    { id:'nav', name:'导航开始', file:'sounds/Windows Navigation Start.wav', desc:'短促轻响，适合取消' },
+    { id:'menu', name:'菜单命令', file:'sounds/Windows Menu Command.wav', desc:'干脆的点击，适合名言' },
+    { id:'info', name:'信息栏', file:'sounds/Windows Information Bar.wav', desc:'柔和提示音' },
+    { id:'ringout', name:'Ringout', file:'sounds/Windows Ringout.wav', desc:'短铃，适合启动' },
+    { id:'ding', name:'Ding', file:'sounds/ding.wav', desc:'经典叮，偏长' },
+    { id:'chord', name:'Chord', file:'sounds/chord.wav', desc:'和弦，适合完成' },
+    { id:'default', name:'Windows 默认', file:'sounds/Windows Default.wav', desc:'系统通知音' },
+    { id:'popup', name:'弹窗阻止', file:'sounds/Windows Pop-up Blocked.wav', desc:'低音提示' },
+    { id:'recycle', name:'回收站', file:'sounds/Windows Recycle.wav', desc:'纸张声，偏长' },
+    { id:'minimize', name:'最小化', file:'sounds/Windows Minimize.wav', desc:'下滑音' }
+  ];
+  const SYN = [
+    { id:'synA', name:'能量环', desc:'三角波 180→520Hz' },
+    { id:'synB', name:'液态', desc:'正弦 120→300Hz' },
+    { id:'synC', name:'脉冲（当前）', desc:'三角波 90→240Hz' },
+    { id:'synD', name:'电弧', desc:'锯齿波 150→420Hz' },
+    { id:'op1', name:'OP-1 双音', desc:'880/1320Hz 两声短促' },
+    { id:'op2', name:'OP-2 数字上升', desc:'方波 300→900Hz' },
+    { id:'op3', name:'OP-3 柔和和弦', desc:'正弦三音叠加' },
+    { id:'pop', name:'Pop', desc:'600Hz 60ms，适合名言' }
+  ];
+
+  const state = { charge:'', cancel:'', launch:'', quote:'' };
+  let role = 'charge';
+  let actx = null;
+  function ac(){ if(!actx) actx = new (window.AudioContext||window.webkitAudioContext)(); if(actx.state==='suspended') actx.resume(); return actx; }
+
+  function synth(id){
+    const a = ac(), t = a.currentTime;
+    const mk = (type, f0, f1, dur, gain, delay) => {
+      const o = a.createOscillator(), g = a.createGain();
+      o.type = type; o.frequency.setValueAtTime(f0, t + (delay||0));
+      if (f1) o.frequency.exponentialRampToValueAtTime(f1, t + (delay||0) + dur);
+      g.gain.setValueAtTime(0.0001, t + (delay||0));
+      g.gain.exponentialRampToValueAtTime(gain, t + (delay||0) + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + (delay||0) + dur);
+      o.connect(g); g.connect(a.destination);
+      o.start(t + (delay||0)); o.stop(t + (delay||0) + dur + 0.02);
+    };
+    if (id==='synA') mk('triangle',180,520,0.9,0.10);
+    else if (id==='synB') mk('sine',120,300,0.9,0.10);
+    else if (id==='synC') mk('triangle',90,240,0.9,0.12);
+    else if (id==='synD') mk('sawtooth',150,420,0.9,0.08);
+    else if (id==='op1') { mk('sine',880,null,0.08,0.12,0); mk('sine',1320,null,0.10,0.10,0.11); }
+    else if (id==='op2') mk('square',300,900,0.22,0.07);
+    else if (id==='op3') { mk('sine',523,null,0.35,0.07,0); mk('sine',659,null,0.35,0.06,0.02); mk('sine',784,null,0.4,0.05,0.04); }
+    else if (id==='pop') mk('sine',600,null,0.06,0.12);
+  }
+
+  function play(item){
+    if (item.file) { const au = new Audio(item.file); au.volume = 0.7; au.play().catch(()=>{}); }
+    else synth(item.id);
+  }
+
+  function card(item, isSys){
+    const el = document.createElement('div');
+    el.className = 'snd';
+    el.innerHTML = '<div class="top"><span class="nm">' + item.name + '</span>' +
+      '<span class="tag">' + (isSys ? '系统' : '合成') + '</span></div>' +
+      '<div class="meta">' + item.desc + '</div>' +
+      '<div class="btns"><button data-act="play">试听</button><button class="pick" data-act="pick">选它</button></div>';
+    el.querySelector('[data-act="play"]').onclick = () => play(item);
+    el.querySelector('[data-act="pick"]').onclick = () => {
+      state[role] = item.id;
+      document.querySelectorAll('.snd').forEach(x => x.classList.remove('picked'));
+      el.classList.add('picked');
+      renderSummary();
+      play(item);
+    };
+    return el;
+  }
+
+  SYS.forEach(x => document.getElementById('sysGrid').appendChild(card(x, true)));
+  SYN.forEach(x => document.getElementById('synGrid').appendChild(card(x, false)));
+
+  document.querySelectorAll('.role').forEach(el => {
+    el.onclick = () => {
+      role = el.dataset.role;
+      document.querySelectorAll('.role').forEach(x => x.classList.toggle('on', x === el));
+      document.querySelectorAll('.snd').forEach(x => x.classList.remove('picked'));
+    };
+  });
+
+  function nameOf(id){
+    const all = SYS.concat(SYN);
+    const hit = all.find(x => x.id === id);
+    return hit ? hit.name : id;
+  }
+  function renderSummary(){
+    const lines = ['蓄能：' + (state.charge ? nameOf(state.charge) : '（未选）'),
+                   '取消：' + (state.cancel ? nameOf(state.cancel) : '（未选）'),
+                   '启动：' + (state.launch ? nameOf(state.launch) : '（未选）'),
+                   '名言：' + (state.quote ? nameOf(state.quote) : '（未选）')];
+    document.getElementById('summary').textContent = lines.join('\n');
+    localStorage.setItem('af_sound_pick', JSON.stringify(state));
+  }
+  try {
+    const saved = JSON.parse(localStorage.getItem('af_sound_pick') || 'null');
+    if (saved) Object.assign(state, saved);
+  } catch(e) {}
+  renderSummary();
+
+  document.getElementById('copy').onclick = async () => {
+    const txt = JSON.stringify(state, null, 2);
+    try { await navigator.clipboard.writeText(txt); alert('已复制：\n' + txt); }
+    catch(e) { prompt('复制这段：', txt); }
+  };
+})();
+</script>
+</body>
+</html>

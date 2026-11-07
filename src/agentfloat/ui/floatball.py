@@ -1463,15 +1463,15 @@ class FloatingWidget(QWidget):
         self._hold_shake_last = now
         p = max(0.0, min(1.0, self._hold_progress))
         # 振幅按规格 ±(1+3.2p)：蓄能一启动就有 1px，不因进度平滑初期偏小而误判停止
-        amp = 1.0 + 3.2 * p
+        amp = 0.6 + 1.2 * p
         remain = self._hold_shake_burst_until - now
         if remain > 0:
-            amp = max(amp, 8.0 * (remain / 0.4))
+            amp = max(amp, 4.0 * (remain / 0.4))
         elif p <= 0.001 and not self._hold_timer.isActive():
             # 蓄能已结束（进度归零）且爆发衰减完毕 → 收尾复位
             self._hold_shake_stop()
             return
-        self._hold_shake_phase += dt * 2.0 * math.pi * 9.0
+        self._hold_shake_phase += dt * 2.0 * math.pi * 7.0
         dx = (math.sin(self._hold_shake_phase) * 0.7 + random.uniform(-0.3, 0.3)) * amp
         dy = (math.cos(self._hold_shake_phase * 1.13) * 0.7 + random.uniform(-0.3, 0.3)) * amp
         self.move(base + QPoint(int(round(dx)), int(round(dy))))
@@ -2746,6 +2746,11 @@ class FloatingWidget(QWidget):
             ok = win.show_quote(quote, anchor_rect=self._ball_rect_global())
             if ok:
                 _log().debug("[语录] 已显示（分类=%s）", (win._quote or {}).get("c"))
+                if self._hold_effects_cfg().get("quote", True):
+                    try:
+                        hold_sound.play_quote()
+                    except Exception:  # noqa: BLE001
+                        _log().debug("名言音效失败", exc_info=True)
             return ok
         except Exception as e:  # noqa: BLE001
             _log().warning("语录浮窗显示失败: %s", e)

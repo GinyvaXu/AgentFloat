@@ -25,6 +25,7 @@ LAUNCH_SECONDS = 0.35
 CHARGE_FILE = "charge.wav"
 CANCEL_FILE = "cancel.wav"
 LAUNCH_FILE = "launch.wav"
+QUOTE_FILE = "quote.wav"
 
 _MIN_BYTES = 1024
 _LOCK = threading.Lock()
@@ -118,6 +119,19 @@ def _make_launch():
     return [v for v, _n in out]
 
 
+def _make_quote():
+    """0.09s 名言弹出：600Hz 短促 pop，快速衰减"""
+    total = int(SAMPLE_RATE * 0.09)
+    out = []
+    phase = 0.0
+    for i in range(total):
+        t = i / SAMPLE_RATE
+        phase += 2.0 * math.pi * 600.0 / SAMPLE_RATE
+        env = math.exp(-28.0 * t) * 0.42
+        out.append(math.sin(phase) * env)
+    return out
+
+
 def ensure_assets():
     """生成缺失/损坏的 WAV；返回 {name: path}。任何异常返回已存在部分。
 
@@ -136,6 +150,7 @@ def _ensure_assets_unlocked():
             (CHARGE_FILE, _make_charge),
             (CANCEL_FILE, _make_cancel),
             (LAUNCH_FILE, _make_launch),
+            (QUOTE_FILE, _make_quote),
         )
         for name, maker in specs:
             path = os.path.join(d, name)
@@ -190,3 +205,7 @@ def play_cancel():
 
 def play_launch():
     return _play_file(LAUNCH_FILE)
+
+
+def play_quote():
+    return _play_file(QUOTE_FILE)

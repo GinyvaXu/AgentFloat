@@ -24,7 +24,7 @@ def test_first_run_creates_default_config(isolated_config):
     assert cfg["agents"] and any(a.get("primary") for a in cfg["agents"])
     assert cfg["radial_menu"]["enabled"] in (True, False)
     assert cfg["radial_menu"]["hold_launch_ms"] == 1000, "4.0.0：默认长按 1s 启动"
-    assert cfg["hold_effects"] == {"sound": True, "shake": True}
+    assert cfg["hold_effects"] == {"sound": True, "shake": True, "quote": True}
     assert "api_monitor" in cfg and "news" in cfg and "water" in cfg
 
 
@@ -34,7 +34,7 @@ def test_hold_launch_migrates_2000_to_1000(isolated_config):
     p.write_text(json.dumps({"radial_menu": {"hold_launch_ms": 2000}}), encoding="utf-8")
     cfg = cfgmod.load_config()
     assert cfg["radial_menu"]["hold_launch_ms"] == 1000
-    assert cfg["hold_effects"] == {"sound": True, "shake": True}
+    assert cfg["hold_effects"] == {"sound": True, "shake": True, "quote": True}
     written = json.loads(p.read_text(encoding="utf-8"))
     assert written["radial_menu"]["hold_launch_ms"] == 1000, "迁移应写回磁盘"
 
@@ -132,3 +132,13 @@ def test_builtin_agents_migration(isolated_config):
     ids = {a["id"] for a in cfg["agents"]}
     assert {"claude", "codex", "pi", "dsh"} <= ids, "升级后应自动补齐内置 Agent 预设"
     assert all(a.get("launcher") for a in cfg["agents"]), "旧配置应补全 launcher 字段"
+
+def test_builtin_agent_web_backfilled():
+    """老配置缺 web 块时，内置 Agent（dsh）要能从预设补齐，否则 launcher=web 直接报错。"""
+    from agentfloat.core import registry
+    out = registry.normalize_agents([
+        {"id": "dsh", "name": "DeepSeek Harness", "command": "dsh", "launcher": "web", "builtin": True},
+    ])
+    web = out[0].get("web") or {}
+    assert web.get("command") == ["dsh", "web"]
+    assert web.get("port") == 3080
