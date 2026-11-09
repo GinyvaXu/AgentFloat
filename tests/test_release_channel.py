@@ -14,12 +14,14 @@ def test_version_is_numeric_semver():
     assert "-" not in ver.VERSION and "beta" not in ver.VERSION.lower()
 
 
-def test_beta_channel_default():
-    assert ver.CHANNEL == ver.CHANNEL_BETA
-    assert ver.is_beta() is True
+def test_channel_is_valid():
+    """通道只能是 beta / stable，且 is_beta 与之一致（4.0.0 正式版起默认 stable）"""
+    assert ver.CHANNEL in (ver.CHANNEL_BETA, ver.CHANNEL_STABLE)
+    assert ver.is_beta() is (ver.CHANNEL == ver.CHANNEL_BETA)
 
 
-def test_version_label_marks_beta():
+def test_version_label_marks_beta(monkeypatch):
+    monkeypatch.setattr(ver, "CHANNEL", ver.CHANNEL_BETA)
     assert ver.version_label() == "v%s 测试版" % ver.VERSION
     assert ver.version_label("9.9.9").endswith("测试版")
 

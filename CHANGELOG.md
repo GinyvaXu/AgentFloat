@@ -1,6 +1,6 @@
 ﻿# 更新日志
 
-## [4.0.0-alpha] - 2026-11-05（alpha 内测 · 不宣发）
+## [4.0.0] - 2026-11-09（正式版）
 ### Added
 - D 线进度中枢：L0 贴边条 / L1 快面板 / L2 驾驶舱、CLI + MCP + progress-protocol、注意力路由
 - Skills 车间：skills.sh 榜单、装前检查、多目标安装、矩阵/作用域、备份恢复、分享/锁文件
@@ -15,6 +15,9 @@
 - `/api/llm/test` 失败返回 400 导致控制台报红（改 200 + ok:false）
 - 设置「有未保存的修改」对读屏常驻（补 aria-hidden 切换）
 - 长按启动由 2 秒改为 1 秒，并接入「脉冲聚能」视觉、蓄能音效与浮窗震动（可在设置 → 通用分别关闭）
+### Release
+- 通道切到 stable：UI 不再带「测试版」，引导不再每次重播
+- 安装包：AgentFloat-Setup-4.0.0.exe（本地构建，Release 附件）
 ### Tests
 - 全量 pytest 606 收集 / 604 通过 / 2 个既有 floatball 失败（真实 config.json 触发，基线同）；pyflakes 0；node --check 0
 

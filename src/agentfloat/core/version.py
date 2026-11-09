@@ -30,7 +30,7 @@ def read_version():
 VERSION = read_version()
 
 # 当前发布通道：测试版期间为 beta；正式发布时由用户确认后改为 stable
-CHANNEL = CHANNEL_BETA
+CHANNEL = CHANNEL_STABLE
 
 
 def is_beta():
